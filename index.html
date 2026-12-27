@@ -1,0 +1,2172 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AresBudget // Mars Round-Trip Visual Mission Planner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            obsidian: '#0b0f17',
+            panel: '#111827',
+            panelAlt: '#0f172a',
+            borderSlate: '#1e293b'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      background-color: #0b0f17;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom range sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -5px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0b0f17;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+    /* Subtle telemetry grid */
+    .telemetry-grid {
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+    }
+    /* Smart Aerospace Hover Definition Tooltip */
+    #ares-tooltip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 100;
+      width: min(320px, calc(100vw - 24px));
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(0, 6px, 0) scale(0.98);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    #ares-tooltip.is-visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    [data-term] {
+      cursor: help;
+    }
+    button[data-term], label[data-term], select[data-term], input[data-term] {
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen telemetry-grid">
+  <!-- Top Mission Control Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b0f17]/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex items-center gap-3">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-400">
+          <!-- Inline SVG orbital icon -->
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+            <ellipse cx="12" cy="12" rx="9.5" ry="4.5" transform="rotate(-24 12 12)" />
+            <circle cx="19.5" cy="8.5" r="1.5" fill="#f59e0b" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="mono text-sm font-bold tracking-wider text-slate-100 sm:text-base"
+                data-term="AresBudget Mission Planner"
+                data-cat="Astrodynamics"
+                data-def="An interactive round-trip Mars mission simulator that works backward from payload return using the Tsiolkovsky rocket equation to reveal how propellant mass scales across each leg.">
+              AresBudget <span class="text-sky-400">//</span> Mars Round-Trip Visual Mission Planner
+            </h1>
+            <span class="hidden rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 mono text-[10px] font-semibold uppercase tracking-wider text-emerald-400 sm:inline-block"
+                  data-term="Tsiolkovsky Rocket Equation"
+                  data-cat="Propulsion"
+                  data-formula="Δv = Isp · g₀ · ln(m₀ / mf)"
+                  data-def="Fundamental equation of spaceflight linking required velocity change (Δv), engine exhaust efficiency (Isp), and the ratio of initial wet mass (m₀) to final dry mass (mf).">
+              TSIOLKOVSKY SOLVER
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Reverse stage-by-stage propellant solver, Keplerian transfer visualizer &amp; ISRU trade-space
+          </p>
+        </div>
+      </div>
+
+      <!-- Architecture Preset Pills -->
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Mission Architecture Presets">
+        <button data-preset="direct"
+                data-term="Direct Earth-Origin"
+                data-cat="Architecture"
+                data-def="Carries every drop of outbound and return propellant from Earth with no LEO refueling, no Mars ISRU, and no aerobraking. Demonstrates why naive round-trips explode in mass."
+                class="preset-btn rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 mono text-[11px] font-medium text-slate-300 transition hover:border-sky-500/60 hover:text-sky-300">
+          Direct Earth-Origin
+        </button>
+        <button data-preset="leo_refuel"
+                data-term="LEO Refueled"
+                data-cat="Architecture"
+                data-def="Launches tankers to top off the Mars transfer vehicle in Low Earth Orbit before TMI, paired with aerobraking at Mars and Earth to cut propulsive braking mass."
+                class="preset-btn rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 mono text-[11px] font-medium text-slate-300 transition hover:border-sky-500/60 hover:text-sky-300">
+          LEO Refueled
+        </button>
+        <button data-preset="isru_flagship"
+                data-term="Mars ISRU Flagship"
+                data-cat="Architecture"
+                data-def="Manufactures ascent and return propellant directly on the Martian surface using local resources (Sabatier/LOX), drastically reducing the fuel launched from Earth."
+                class="preset-btn rounded-lg border border-sky-500/60 bg-sky-500/15 px-2.5 py-1.5 mono text-[11px] font-medium text-sky-300 transition">
+          Mars ISRU Flagship
+        </button>
+        <button data-preset="ntr_hybrid"
+                data-term="NTR Hybrid"
+                data-cat="Architecture"
+                data-def="Pairs a high-Isp Nuclear Thermal Rocket (900s) for deep-space legs with LEO refueling, Mars ISRU, and aerobraking for the lowest overall propellant mass."
+                class="preset-btn rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 mono text-[11px] font-medium text-slate-300 transition hover:border-sky-500/60 hover:text-sky-300">
+          NTR Hybrid
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+    <!-- Plain-English Quick-Start Strip (Collapsible) -->
+    <section id="quickstart-strip" class="mb-5 overflow-hidden rounded-2xl border border-sky-500/30 bg-gradient-to-r from-sky-500/10 via-slate-900/90 to-emerald-500/10">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
+        <div class="flex items-center gap-2">
+          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/20 mono text-[11px] font-bold text-sky-300">?</span>
+          <h2 class="mono text-xs font-bold uppercase tracking-wider text-sky-200"
+              data-term="Quick-Start Guide"
+              data-cat="Astrodynamics"
+              data-def="A beginner-friendly walkthrough showing how to explore the mission planner and understand why Mars round trips require so much propellant.">
+            New Here? 3-Step Quick-Start Guide
+          </h2>
+        </div>
+        <button id="toggle-quickstart-btn"
+                data-term="Collapse Quick-Start"
+                data-cat="Astrodynamics"
+                data-def="Hides or shows the beginner quick-start strip to free up vertical workspace."
+                class="rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1 mono text-[10px] font-semibold uppercase tracking-wider text-slate-300 transition hover:border-sky-500/50 hover:text-sky-300">
+          Hide
+        </button>
+      </div>
+      <div id="quickstart-body" class="border-t border-slate-800/70 px-4 py-3.5 sm:px-5">
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div class="rounded-xl border border-slate-800/90 bg-[#0b0f17]/75 p-3"
+               tabindex="0"
+               data-term="Step 1: Pick a Preset"
+               data-cat="Architecture"
+               data-def="Use the four architecture buttons in the top-right header to immediately compare a brute-force trip against refueling, Mars ISRU, and Nuclear Thermal rockets.">
+            <div class="mono text-[10px] font-bold uppercase tracking-wider text-sky-400">1. Pick a mission preset</div>
+            <p class="mt-1 text-xs leading-relaxed text-slate-300">
+              Click the presets in the top-right corner—try <strong class="text-slate-100">Direct Earth-Origin</strong> first, then <strong class="text-emerald-300">Mars ISRU Flagship</strong> to see the mass drop dramatically.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-800/90 bg-[#0b0f17]/75 p-3"
+               tabindex="0"
+               data-term="Step 2: Toggle Fuel Savers"
+               data-cat="Architecture"
+               data-def="LEO Refueling resets the rocket equation in orbit, while Mars ISRU manufactures return fuel on Mars so you don't have to haul it from Earth.">
+            <div class="mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">2. Toggle refueling or Mars fuel</div>
+            <p class="mt-1 text-xs leading-relaxed text-slate-300">
+              Flip <strong class="text-slate-100">LEO Refueling</strong>, <strong class="text-emerald-300">Mars ISRU</strong>, or <strong class="text-amber-300">Aerobraking</strong> on/off. Hover over any label or chart for instant definitions.
+            </p>
+          </div>
+          <div class="rounded-xl border border-slate-800/90 bg-[#0b0f17]/75 p-3"
+               tabindex="0"
+               data-term="Step 3: Watch Fuel Snowball"
+               data-cat="Propulsion"
+               data-def="Because fuel has weight, carrying extra fuel for later burns means burning even more fuel earlier—an exponential snowball effect.">
+            <div class="mono text-[10px] font-bold uppercase tracking-wider text-amber-400">3. Watch the orbit &amp; snowball</div>
+            <p class="mt-1 text-xs leading-relaxed text-slate-300">
+              Scrub the <strong class="text-slate-100">Launch Window</strong> slider to see how bad timing costs extra speed (<span class="mono">Δv</span>), then scroll down for the live equations behind the math.
+            </p>
+          </div>
+        </div>
+        <div class="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-100">
+          <span class="mt-0.5 mono text-amber-400">★</span>
+          <p>
+            <strong class="mono text-[11px] uppercase tracking-wide text-amber-300">Read This First:</strong>
+            This simulator solves the mission <strong class="text-white">backwards</strong>—starting from the payload landing back on Earth and ending at launch. Why? Because you can’t know how much launch fuel you need until you know how heavy the rocket is <em>after</em> arriving at Mars!
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feasibility Warning Banner -->
+    <div id="feasibility-banner" class="mb-4 hidden rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 sm:text-sm">
+      <div class="flex items-start gap-3">
+        <span class="mt-0.5 mono text-amber-400">▲</span>
+        <div>
+          <strong class="mono font-semibold uppercase tracking-wide text-amber-300">Tyranny of the Rocket Equation Alert:</strong>
+          <span id="feasibility-text" class="ml-1"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <section class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Total IMLEO"
+           data-cat="Astrodynamics"
+           data-def="Initial Mass in Low Earth Orbit: the total mass of payload, spacecraft structure, and remaining propellant that must be assembled in LEO before departure to Mars.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Total IMLEO</div>
+        <div id="kpi-imleo" class="mt-1 mono text-xl font-bold text-sky-400 sm:text-2xl">-- t</div>
+        <div id="kpi-imleo-sub" class="mt-0.5 text-[11px] text-slate-500">Initial mass in LEO</div>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Earth Propellant"
+           data-cat="Propulsion"
+           data-def="Cumulative metric tons of fuel and oxidizer that must be lifted from Earth's surface, including ascent to LEO, TMI, and any non-ISRU return burns.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Earth Propellant</div>
+        <div id="kpi-earth-fuel" class="mt-1 mono text-xl font-bold text-slate-100 sm:text-2xl">-- t</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Incl. ascent &amp; TMI</div>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Mars ISRU Fuel"
+           data-cat="Architecture"
+           data-formula="CO₂ + 4H₂ → CH₄ + 2H₂O"
+           data-def="Propellant synthesized on the Martian surface via In-Situ Resource Utilization (Sabatier methanation and electrolysis) to power Mars ascent and Trans-Earth Injection.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Mars ISRU Fuel</div>
+        <div id="kpi-isru-fuel" class="mt-1 mono text-xl font-bold text-emerald-400 sm:text-2xl">-- t</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Sabatier / LOX synth</div>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Tanker Flights"
+           data-cat="Architecture"
+           data-def="Estimated number of orbital refueling launches required to deliver the TMI propellant load into Low Earth Orbit based on your chosen tanker capacity.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Tanker Flights</div>
+        <div id="kpi-tankers" class="mt-1 mono text-xl font-bold text-amber-400 sm:text-2xl">--</div>
+        <div id="kpi-tanker-sub" class="mt-0.5 text-[11px] text-slate-500">LEO refueling ops</div>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Total Δv Budget"
+           data-cat="Astrodynamics"
+           data-def="Sum of all velocity changes (delta-v) required across all six legs of the round trip. Lowering Δv via aerobraking or optimal launch windows saves exponential fuel.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Total Δv Budget</div>
+        <div id="kpi-dv" class="mt-1 mono text-xl font-bold text-slate-100 sm:text-2xl">-- km/s</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">Round-trip sum</div>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-[#111827]/90 p-3.5"
+           tabindex="0"
+           data-term="Mission Duration"
+           data-cat="Orbit"
+           data-def="Total round-trip time combining outbound heliocentric cruise, the synodic Mars surface stay (~460 days while waiting for Earth alignment), and the return cruise.">
+        <div class="mono text-[10px] uppercase tracking-wider text-slate-400">Mission Duration</div>
+        <div id="kpi-days" class="mt-1 mono text-xl font-bold text-sky-300 sm:text-2xl">-- d</div>
+        <div id="kpi-days-sub" class="mt-0.5 text-[11px] text-slate-500">Out + stay + return</div>
+      </div>
+    </section>
+
+    <!-- Main Two-Column Mission Control Grid -->
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <!-- LEFT COLUMN: Controls & Telemetry -->
+      <aside class="space-y-5 lg:col-span-5">
+        <!-- Propulsion & Mass Parameters -->
+        <section class="rounded-2xl border border-slate-800 bg-[#111827]/95 p-4 sm:p-5">
+          <div class="mb-4 flex items-center justify-between">
+            <h2 class="mono text-xs font-bold uppercase tracking-wider text-sky-400">01 // Propulsion &amp; Mass</h2>
+            <span id="isp-readout"
+                  class="mono text-xs text-slate-400"
+                  tabindex="0"
+                  data-term="Specific Impulse (Isp)"
+                  data-cat="Propulsion"
+                  data-formula="vₑ = Isp · g₀"
+                  data-def="Measure of rocket engine fuel efficiency in seconds—higher Isp means more thrust per kilogram of propellant. Vacuum Isp is higher than sea-level (SL) Isp because exhaust expands more efficiently.">
+              Isp 365s vac
+            </span>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label for="engine-select" class="mb-1.5 block text-xs font-medium text-slate-300">
+                Engine Preset
+                <span class="ml-1 font-normal text-slate-500">— sets <span class="mono">Isp</span> (fuel efficiency / mpg of a rocket)</span>
+              </label>
+              <select id="engine-select"
+                      data-term="Engine Preset"
+                      data-cat="Propulsion"
+                      data-def="Selects propellant chemistry and Isp. RP-1/LOX is dense &amp; flight-proven (330s); Methalox suits Mars ISRU (365s); Hydrolox is ultra-efficient (450s); Nuclear Thermal (NTR) heats hydrogen for 900s in space."
+                      class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none">
+                <option value="rp1">RP-1 / LOX (330s vac / 290s SL)</option>
+                <option value="methalox" selected>Methalox / Raptor-class (365s vac / 330s SL)</option>
+                <option value="hydrolox">Hydrolox / RL-10-class (450s vac / 370s SL)</option>
+                <option value="ntr">Nuclear Thermal / NTR (900s vac / in-space)</option>
+              </select>
+            </div>
+
+            <div>
+              <div class="mb-1 flex justify-between text-xs">
+                <span class="text-slate-300"
+                      data-term="Return / Hab Payload Mass"
+                      data-cat="Propulsion"
+                      data-def="Useful mass that must survive the entire round trip and return to Earth—crew habitat, life support, science gear, and samples. Every extra ton compounds backward through every earlier burn.">
+                  Return / Hab Payload Mass
+                  <span class="hidden text-slate-500 sm:inline">— final mass returning home</span>
+                </span>
+                <span id="payload-val" class="mono font-semibold text-sky-400">40 t</span>
+              </div>
+              <input id="payload-slider" type="range" min="10" max="150" step="5" value="40" class="w-full"
+                     data-term="Return / Hab Payload Mass"
+                     data-cat="Propulsion"
+                     data-def="Adjusts the final mass returning to Earth. Higher payloads scale required propellant exponentially on early legs." />
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <div class="mb-1 flex justify-between text-xs">
+                  <span class="text-slate-300"
+                        data-term="Dry Mass Fraction"
+                        data-cat="Propulsion"
+                        data-def="Structural overhead (tanks, engines, avionics, plumbing) as a percentage of propellant mass. Lower fractions mean lighter, higher-performance stages.">
+                    Dry Mass Fraction
+                  </span>
+                  <span id="dry-val" class="mono font-semibold text-slate-200">14%</span>
+                </div>
+                <input id="dry-slider" type="range" min="8" max="28" step="1" value="14" class="w-full"
+                       data-term="Dry Mass Fraction"
+                       data-cat="Propulsion"
+                       data-def="Controls how heavy the rocket structure and tanks are relative to the propellant they carry." />
+                <p class="mt-1 text-[10px] text-slate-500">Tank &amp; engine weight vs. fuel</p>
+              </div>
+              <div>
+                <div class="mb-1 flex justify-between text-xs">
+                  <span class="text-slate-300"
+                        data-term="Tanker Capacity"
+                        data-cat="Architecture"
+                        data-def="Net propellant delivered to Low Earth Orbit per tanker launch when LEO Orbital Refueling is enabled.">
+                    Tanker Capacity
+                  </span>
+                  <span id="tanker-cap-val" class="mono font-semibold text-amber-400">100 t</span>
+                </div>
+                <input id="tanker-cap-slider" type="range" min="40" max="250" step="10" value="100" class="w-full"
+                       data-term="Tanker Capacity"
+                       data-cat="Architecture"
+                       data-def="Sets how many metric tons of fuel each tanker flight transfers in LEO." />
+                <p class="mt-1 text-[10px] text-slate-500">Fuel delivered per tanker launch</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ISRU, Refueling & Aerobraking Toggles -->
+        <section class="rounded-2xl border border-slate-800 bg-[#111827]/95 p-4 sm:p-5">
+          <div class="mb-4 flex items-center justify-between">
+            <h2 class="mono text-xs font-bold uppercase tracking-wider text-emerald-400">02 // Architecture Toggles</h2>
+            <span class="mono text-[11px] text-slate-500">LIVE SOLVER</span>
+          </div>
+
+          <div class="space-y-3">
+            <!-- LEO Refueling -->
+            <label data-term="LEO Orbital Refueling"
+                   data-cat="Architecture"
+                   data-def="Refills the spacecraft's tanks in Low Earth Orbit before Trans-Mars Injection, decoupling heavy deep-space propellant loads from a single launch vehicle."
+                   class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 transition hover:border-slate-700">
+              <div>
+                <div class="text-xs font-semibold text-slate-100">LEO Orbital Refueling</div>
+                <div class="mt-0.5 text-[11px] text-slate-400">
+                  Tops off in-space tanks in LEO before TMI; accounts for tanker flights.
+                </div>
+              </div>
+              <input id="toggle-leo-refuel" type="checkbox" class="mt-1 h-4 w-4 accent-sky-400" />
+            </label>
+
+            <!-- Mars ISRU -->
+            <label data-term="Mars Surface ISRU"
+                   data-cat="Architecture"
+                   data-formula="CO₂ + 4H₂ → CH₄ + 2H₂O"
+                   data-def="In-Situ Resource Utilization: manufactures methane/LOX propellant on Mars using atmospheric CO₂ and local water ice, eliminating the need to haul return fuel from Earth."
+                   class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 transition hover:border-slate-700">
+              <div>
+                <div class="text-xs font-semibold text-emerald-300">Mars Surface ISRU (Propellant Mfg)</div>
+                <div class="mt-0.5 text-[11px] text-slate-400">
+                  Synthesizes ascent &amp; TEI fuel on Mars; adds ISRU plant mass overhead.
+                </div>
+              </div>
+              <input id="toggle-isru" type="checkbox" checked class="mt-1 h-4 w-4 accent-emerald-400" />
+            </label>
+
+            <!-- Aerobraking -->
+            <label data-term="Aerobraking / Heatshield"
+                   data-cat="Astrodynamics"
+                   data-def="Uses atmospheric drag at Mars and Earth to bleed off orbital velocity instead of firing engines. Greatly cuts propulsive Δv while adding Thermal Protection System (TPS) dry mass."
+                   class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 transition hover:border-slate-700">
+              <div>
+                <div class="text-xs font-semibold text-amber-300">Aerobraking / Heatshield</div>
+                <div class="mt-0.5 text-[11px] text-slate-400">
+                  Cuts Mars capture &amp; Earth entry propulsive Δv; adds TPS dry mass.
+                </div>
+              </div>
+              <input id="toggle-aero" type="checkbox" checked class="mt-1 h-4 w-4 accent-amber-400" />
+            </label>
+
+            <!-- ISRU Plant Overhead Slider -->
+            <div id="isru-overhead-wrap"
+                 data-term="ISRU Plant &amp; Power Overhead"
+                 data-cat="Architecture"
+                 data-def="Dry mass of the Sabatier reactors, electrolyzers, cryo-coolers, and solar/nuclear power array that must be landed on Mars to produce return fuel."
+                 class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
+              <div class="mb-1 flex justify-between text-xs">
+                <span class="text-emerald-200">ISRU Plant &amp; Power Overhead</span>
+                <span id="isru-mass-val" class="mono font-semibold text-emerald-400">18 t</span>
+              </div>
+              <input id="isru-mass-slider" type="range" min="5" max="60" step="1" value="18" class="w-full" />
+              <div class="mt-1 text-[10px] text-slate-400">
+                Requires ~450–550d surface synod stay for Sabatier/LOX production.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Launch Window & Orbital Timing -->
+        <section class="rounded-2xl border border-slate-800 bg-[#111827]/95 p-4 sm:p-5">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="mono text-xs font-bold uppercase tracking-wider text-amber-400">03 // Launch Window</h2>
+            <span id="dv-penalty-badge"
+                  data-term="Launch Window Δv Penalty"
+                  data-cat="Orbit"
+                  data-def="Extra velocity change required when departing earlier or later than the optimal Hohmann transfer alignment (44.4° phase angle)."
+                  class="mono rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+              OPTIMAL (0.00 km/s)
+            </span>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="mb-1 flex justify-between text-xs">
+                <span class="text-slate-300"
+                      data-term="Departure Offset"
+                      data-cat="Orbit"
+                      data-def="Angular offset from the minimum-energy Hohmann launch window. Shifting away from 0° increases required TMI/TEI Δv and alters transit days.">
+                  Departure Offset (vs Hohmann)
+                </span>
+                <span id="window-offset-val" class="mono font-semibold text-amber-400">0° (0d)</span>
+              </div>
+              <input id="window-slider" type="range" min="-60" max="60" step="1" value="0" class="w-full"
+                     data-term="Departure Offset"
+                     data-cat="Orbit"
+                     data-def="Scrubs the launch date offset relative to the optimal Earth–Mars alignment." />
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label data-term="Phase-Angle Alignment Guide"
+                     data-cat="Orbit"
+                     data-def="Draws reference lines from the Sun showing the angular separation (φ) between Earth at departure and Mars at arrival."
+                     class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input id="toggle-phase-guide" type="checkbox" checked class="h-3.5 w-3.5 accent-sky-400" />
+                Phase-angle alignment guide
+              </label>
+              <button id="reset-window-btn"
+                      data-term="Snap Optimal"
+                      data-cat="Orbit"
+                      data-def="Resets departure offset back to 0° for the lowest-energy Hohmann transfer window."
+                      class="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 mono text-[11px] text-slate-300 hover:border-sky-500/50 hover:text-sky-300">
+                Snap Optimal
+              </button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- RIGHT COLUMN: 2D Canvas, Stacked Chart & Leg Table -->
+      <div class="space-y-5 lg:col-span-7">
+        <!-- 2D Heliocentric Canvas Card -->
+        <section class="overflow-hidden rounded-2xl border border-slate-800 bg-[#111827]/95">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-3">
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full bg-sky-400"></span>
+              <h2 class="mono text-xs font-bold uppercase tracking-wider text-slate-200">
+                Heliocentric Transfer Visualizer
+              </h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 mono text-[11px] text-slate-400">
+              <span id="readout-dist"
+                    data-term="Heliocentric Radius (r)"
+                    data-cat="Orbit"
+                    data-def="Current distance of the spacecraft from the Sun in Astronomical Units (1 AU = Earth–Sun distance ≈ 149.6 million km).">
+                r: 1.00 AU
+              </span>
+              <span id="readout-phase"
+                    data-term="Phase Angle (φ)"
+                    data-cat="Orbit"
+                    data-def="Angle between Earth and Mars as seen from the Sun. Near 44.4° allows a minimum-energy Hohmann transfer orbit.">
+                φ: 44.4°
+              </span>
+              <span id="readout-transit"
+                    data-term="Outbound Transit Time"
+                    data-cat="Orbit"
+                    data-def="Duration in days of the one-way cruise from Earth departure (TMI) to Mars arrival (EDL).">
+                Transit: 259d
+              </span>
+            </div>
+          </div>
+
+          <div class="relative bg-[#070b12]">
+            <canvas id="orbit-canvas" height="430"></canvas>
+            <!-- Legend Overlay -->
+            <div class="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-2 rounded-lg border border-slate-800/90 bg-[#0b0f17]/85 px-2.5 py-1.5 mono text-[10px] text-slate-300 backdrop-blur">
+              <span class="flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-sky-400"></i>Earth</span>
+              <span class="flex items-center gap-1.5"><i class="h-2 w-2 rounded-full bg-orange-400"></i>Mars</span>
+              <span class="flex items-center gap-1.5"><i class="h-0.5 w-3 border-t border-dashed border-sky-400"></i>Outbound</span>
+              <span class="flex items-center gap-1.5"><i class="h-0.5 w-3 border-t border-dashed border-emerald-400"></i>Return</span>
+            </div>
+          </div>
+
+          <!-- Timeline & Transport Controls -->
+          <div class="space-y-2.5 border-t border-slate-800/80 bg-[#0d1320] px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <button id="play-btn"
+                        data-term="Play / Pause Simulation"
+                        data-cat="Orbit"
+                        data-def="Starts or pauses the animated Keplerian motion of Earth, Mars, and the spacecraft along the mission timeline."
+                        class="rounded-lg border border-sky-500/50 bg-sky-500/15 px-3 py-1.5 mono text-xs font-semibold text-sky-300 hover:bg-sky-500/25">
+                  Pause
+                </button>
+                <div class="flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 mono text-[11px]"
+                     data-term="Simulation Speed"
+                     data-cat="Orbit"
+                     data-def="Multiplier controlling how fast mission days advance in the 2D orbital visualizer (1x, 5x, or 20x).">
+                  <button data-speed="1" class="speed-btn rounded-md px-2 py-1 text-slate-400 hover:text-slate-200">1x</button>
+                  <button data-speed="5" class="speed-btn rounded-md bg-slate-800 px-2 py-1 text-sky-300">5x</button>
+                  <button data-speed="20" class="speed-btn rounded-md px-2 py-1 text-slate-400 hover:text-slate-200">20x</button>
+                </div>
+              </div>
+
+              <div class="mono text-xs">
+                <span class="text-slate-500">PHASE:</span>
+                <span id="phase-label" class="ml-1 font-semibold text-sky-400">LEO ASCENT</span>
+                <span id="mission-day-label" class="ml-2 text-slate-400">Day 0 / 980</span>
+              </div>
+            </div>
+
+            <input id="timeline-slider" type="range" min="0" max="1000" value="0" class="w-full" aria-label="Mission timeline scrubber"
+                   data-term="Mission Timeline Scrubber"
+                   data-cat="Orbit"
+                   data-def="Drag to manually scrub through all phases of the round trip—from LEO ascent and outbound cruise to Mars surface ISRU ops and Earth entry." />
+          </div>
+        </section>
+
+        <!-- Stacked Mass Breakdown Chart -->
+        <section class="rounded-2xl border border-slate-800 bg-[#111827]/95 p-4 sm:p-5">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 class="mono text-xs font-bold uppercase tracking-wider text-slate-200">
+              Mass Architecture Breakdown (Total System Mass)
+            </h2>
+            <div class="flex flex-wrap gap-3 mono text-[11px]">
+              <span class="flex items-center gap-1.5 text-sky-300"><i class="h-2.5 w-2.5 rounded-sm bg-sky-400"></i>Earth Fuel</span>
+              <span class="flex items-center gap-1.5 text-emerald-300"><i class="h-2.5 w-2.5 rounded-sm bg-emerald-400"></i>ISRU Fuel</span>
+              <span class="flex items-center gap-1.5 text-amber-300"><i class="h-2.5 w-2.5 rounded-sm bg-amber-400"></i>Dry / TPS / ISRU</span>
+              <span class="flex items-center gap-1.5 text-purple-300"><i class="h-2.5 w-2.5 rounded-sm bg-purple-400"></i>Payload</span>
+            </div>
+          </div>
+
+          <canvas id="breakdown-canvas" height="128" class="rounded-xl border border-slate-800/80 bg-[#0b0f17]"></canvas>
+
+          <!-- Live Exponential Snowball Insight Box -->
+          <div id="snowball-insight"
+               tabindex="0"
+               data-term="Exponential Snowball Insight"
+               data-cat="Propulsion"
+               data-def="Dynamically compares how many tons of Earth launch propellant are required for every 1 ton of payload returned home under your current settings."
+               class="mt-3 flex items-start gap-2.5 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-xs text-slate-200">
+            <span class="mt-0.5 mono text-sky-400">⚡</span>
+            <p id="snowball-text">Calculating propellant-to-payload ratio...</p>
+          </div>
+        </section>
+
+        <!-- Step-by-Step Mission Leg Budget Table -->
+        <section class="overflow-hidden rounded-2xl border border-slate-800 bg-[#111827]/95">
+          <div class="border-b border-slate-800/80 px-4 py-3">
+            <h2 class="mono text-xs font-bold uppercase tracking-wider text-slate-200">
+              Step-by-Step Δv &amp; Propellant Budget (Reverse Solved)
+            </h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left mono text-xs">
+              <thead class="border-b border-slate-800 bg-slate-900/70 text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-4 py-2.5"
+                      data-term="Mission Leg"
+                      data-cat="Astrodynamics"
+                      data-def="Each discrete propulsive or entry phase of the Mars round trip, solved in reverse order from Earth return back to launch.">
+                    Mission Leg
+                  </th>
+                  <th class="px-3 py-2.5 text-right"
+                      data-term="Delta-v (Δv)"
+                      data-cat="Astrodynamics"
+                      data-def="Change in velocity required to complete this leg, measured in kilometers per second (km/s).">
+                    Δv (km/s)
+                  </th>
+                  <th class="px-3 py-2.5 text-right"
+                      data-term="Start Mass (m₀)"
+                      data-cat="Propulsion"
+                      data-def="Total spacecraft mass at the beginning of this leg, including payload, structure, and propellant required for this and all subsequent legs.">
+                    Start Mass
+                  </th>
+                  <th class="px-3 py-2.5 text-right"
+                      data-term="Propellant Needed"
+                      data-cat="Propulsion"
+                      data-def="Fuel and oxidizer consumed during this single maneuver to achieve its target Δv.">
+                    Propellant
+                  </th>
+                  <th class="px-4 py-2.5"
+                      data-term="Propellant Source"
+                      data-cat="Architecture"
+                      data-def="Where the propellant originates or whether aerobraking reduces the burn (Earth, LEO Refueled, Mars ISRU, or Aero).">
+                    Source
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="leg-table-body" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Interactive Equations & Theory Behind the Sim Section -->
+    <section id="equations-guide" class="mt-6 rounded-2xl border border-slate-800 bg-[#111827]/95 p-4 sm:p-6">
+      <div class="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-slate-800/80 pb-4">
+        <div>
+          <div class="mono text-[10px] font-bold uppercase tracking-widest text-sky-400">Interactive Physics &amp; Equations Guide</div>
+          <h2 class="mt-1 text-lg font-bold text-slate-100 sm:text-xl">Equations &amp; Theory Behind the Sim</h2>
+          <p class="mt-1 text-xs text-slate-400">
+            How rocket propulsion, orbital mechanics, and Martian chemistry combine to calculate your round-trip fuel budget.
+          </p>
+        </div>
+        <button id="toggle-equations-btn"
+                data-term="Toggle Equations Guide"
+                data-cat="Astrodynamics"
+                data-def="Expands or collapses the 6-card physics and math reference guide."
+                class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 mono text-xs text-slate-300 transition hover:border-sky-500/50 hover:text-sky-300">
+          Collapse Guide
+        </button>
+      </div>
+
+      <div id="equations-body" class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <!-- Card 1: Tsiolkovsky Rocket Equation + LIVE PLUG-IN -->
+        <article class="flex flex-col rounded-xl border border-sky-500/30 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Tsiolkovsky Rocket Equation"
+                 data-cat="Propulsion"
+                 data-formula="Δv = Isp · g₀ · ln(m₀ / m_f)"
+                 data-def="Links speed change (Δv), engine efficiency (Isp), and mass ratio (m₀ / m_f). Because it uses an exponential, doubling Δv requires squaring the mass ratio.">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <h3 class="mono text-xs font-bold uppercase tracking-wider text-sky-300">1. The Rocket Equation</h3>
+            <span class="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 mono text-[9px] text-sky-300">LIVE MATH</span>
+          </div>
+          <p class="text-xs leading-relaxed text-slate-300">
+            To go faster, a rocket throws exhaust backward. Carrying fuel for later makes the rocket heavier <em>now</em>—known as the <strong class="text-slate-100">Tyranny of the Rocket Equation</strong>.
+          </p>
+          <div class="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-2.5 mono text-[11px] text-amber-300">
+            <div>Δv = Isp · g₀ · ln(m₀ / m_f)</div>
+            <div class="mt-1 text-sky-300">m₀ = m_f · exp(Δv / (Isp · g₀))</div>
+          </div>
+          <div id="live-eq-box" class="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-2.5 mono text-[11px] text-emerald-200">
+            <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400">Live TMI Burn Plug-In</div>
+            <div id="live-eq-line1">Δv = 3.60 km/s  |  Isp = 365 s</div>
+            <div id="live-eq-line2" class="mt-0.5 text-slate-200">Mass ratio (m₀ / m_f) = --×</div>
+          </div>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-3 border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300 sm:grid-cols-2">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Δv (Delta-v)" data-cat="Astrodynamics" data-def="Velocity change required for a maneuver, in m/s or km/s."><dt class="inline mono font-semibold text-sky-300">Δv</dt> <dd class="inline text-slate-400">delta-v (m/s, km/s)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Isp (Specific Impulse)" data-cat="Propulsion" data-def="Engine fuel efficiency measured in seconds (s)."><dt class="inline mono font-semibold text-amber-300">Isp</dt> <dd class="inline text-slate-400">specific impulse (s)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="g₀ (Standard Gravity)" data-cat="Astrodynamics" data-def="Standard Earth gravitational acceleration constant (9.80665 m/s²)."><dt class="inline mono font-semibold text-slate-200">g₀</dt> <dd class="inline text-slate-400">9.80665 m/s²</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="m₀ (Initial Wet Mass)" data-cat="Propulsion" data-def="Total spacecraft mass before the burn, including propellant (t)."><dt class="inline mono font-semibold text-sky-300">m₀</dt> <dd class="inline text-slate-400">initial wet mass (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="mf (Final Mass)" data-cat="Propulsion" data-def="Remaining spacecraft dry/post-burn mass after propellant is spent (t)."><dt class="inline mono font-semibold text-purple-300">mf</dt> <dd class="inline text-slate-400">final dry/post-burn (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="e (Euler's Number)" data-cat="Propulsion" data-def="Mathematical base of natural logarithms (~2.71828) used in the rearranged mass-ratio equation."><dt class="inline mono font-semibold text-emerald-300">e</dt> <dd class="inline text-slate-400">Euler's number (~2.718)</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <!-- Card 2: Reverse Staging -->
+        <article class="flex flex-col rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Reverse Staging"
+                 data-cat="Astrodynamics"
+                 data-def="Solving a multi-leg mission backward from the final payload at Earth landing to the initial launch stack at Earth ascent.">
+          <h3 class="mb-2 mono text-xs font-bold uppercase tracking-wider text-purple-300">2. Why We Solve Backwards</h3>
+          <p class="text-xs leading-relaxed text-slate-300">
+            To go faster, a rocket throws exhaust backward. Carrying fuel for later makes the rocket heavier <em>now</em>—known as the <strong class="text-slate-100">Tyranny of the Rocket Equation</strong>.
+          </p>
+          <div class="mt-3 flex flex-wrap items-center gap-1.5 mono text-[10px]">
+            <span class="rounded border border-purple-500/30 bg-purple-500/10 px-2 py-1 text-purple-200">Earth Return</span>
+            <span class="text-slate-500">→</span>
+            <span class="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-200">Mars Ascent</span>
+            <span class="text-slate-500">→</span>
+            <span class="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-amber-200">Mars Landing</span>
+            <span class="text-slate-500">→</span>
+            <span class="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-sky-200">Trans-Mars</span>
+            <span class="text-slate-500">→</span>
+            <span class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-200">Earth Launch</span>
+          </div>
+          <p class="mt-3 text-[11px] text-slate-400">
+            Notice in the table above how <strong class="text-slate-200">Start Mass</strong> grows rapidly as you read from the bottom row up to the top row.
+          </p>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-auto border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300 sm:grid-cols-2">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="m_i (Initial Leg Mass)" data-cat="Astrodynamics" data-def="Total spacecraft mass entering mission leg i (t)."><dt class="inline mono font-semibold text-sky-300">m_i</dt> <dd class="inline text-slate-400">mass entering leg i (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="m_f,i (Final Leg Mass)" data-cat="Astrodynamics" data-def="Remaining spacecraft mass after leg i completes (t)."><dt class="inline mono font-semibold text-purple-300">m_f,i</dt> <dd class="inline text-slate-400">mass after leg i (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="m_prop,i (Leg Propellant)" data-cat="Propulsion" data-def="Propellant consumed during mission leg i (t)."><dt class="inline mono font-semibold text-emerald-300">m_prop,i</dt> <dd class="inline text-slate-400">propellant on leg i (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="ε (Dry Mass Fraction)" data-cat="Propulsion" data-def="Structural overhead ratio (tanks, engines, avionics) relative to stage mass."><dt class="inline mono font-semibold text-amber-300">ε</dt> <dd class="inline text-slate-400">dry mass fraction</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1 sm:col-span-2" data-term="m_payload (Payload Mass)" data-cat="Propulsion" data-def="Useful crew, habitat, and science cargo returned to Earth (t)."><dt class="inline mono font-semibold text-slate-200">m_payload</dt> <dd class="inline text-slate-400">payload mass (t)</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <!-- Card 3: Hohmann Transfer & Keplerian Orbits -->
+        <article class="flex flex-col rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Hohmann Transfer & Kepler's Third Law"
+                 data-cat="Orbit"
+                 data-formula="a = (r₁ + r₂) / 2   |   T = 2π√(a³ / μ)"
+                 data-def="A Hohmann transfer is the lowest-energy elliptical path between two circular orbits. Kepler's Third Law determines how long the trip takes.">
+          <h3 class="mb-2 mono text-xs font-bold uppercase tracking-wider text-amber-300">3. Hohmann &amp; Keplerian Orbits</h3>
+          <p class="text-xs leading-relaxed text-slate-300">
+            Earth and Mars orbit the Sun at different speeds, so they only line up for a minimum-energy <strong class="text-slate-100">Hohmann transfer</strong> every <strong class="text-amber-300">~26 months</strong> (synodic period).
+          </p>
+          <div class="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-2.5 mono text-[11px] text-amber-300">
+            <div>a = (r₁ + r₂) / 2 = 1.26 AU</div>
+            <div class="mt-1 text-sky-300">T = 2π√(a³ / μ)  →  ~259d one-way</div>
+          </div>
+          <p class="mt-2.5 text-[11px] text-slate-400">
+            Matches the <span class="text-sky-300">dashed outbound</span> &amp; <span class="text-emerald-300">return arcs</span> on the 2D canvas above.
+          </p>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-auto border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300 sm:grid-cols-2">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="T_trans (Transfer Duration)" data-cat="Orbit" data-def="One-way heliocentric cruise time along the transfer ellipse (days)."><dt class="inline mono font-semibold text-sky-300">T_trans</dt> <dd class="inline text-slate-400">transfer duration (d)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="a_t (Transfer Semi-Major Axis)" data-cat="Orbit" data-def="Average of departure and arrival radii: (r₁ + r₂) / 2 (AU)."><dt class="inline mono font-semibold text-amber-300">a_t</dt> <dd class="inline text-slate-400">semi-major axis (AU)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="μ (Gravitational Parameter)" data-cat="Orbit" data-def="G · M_sun governing orbital speed around the Sun (km³/s²)."><dt class="inline mono font-semibold text-slate-200">μ</dt> <dd class="inline text-slate-400">Sun grav. parameter</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="r₁ (Earth Orbital Radius)" data-cat="Orbit" data-def="Mean distance from the Sun to Earth (~1.00 AU)."><dt class="inline mono font-semibold text-sky-300">r₁</dt> <dd class="inline text-slate-400">Earth radius (~1.00 AU)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1 sm:col-span-2" data-term="r₂ (Mars Orbital Radius)" data-cat="Orbit" data-def="Mean distance from the Sun to Mars (~1.52 AU)."><dt class="inline mono font-semibold text-amber-300">r₂</dt> <dd class="inline text-slate-400">Mars radius (~1.52 AU)</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <!-- Card 4: Delta-v & Gravity/Drag Losses -->
+        <article class="flex flex-col rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Delta-v (Δv) as Speed Currency"
+                 data-cat="Astrodynamics"
+                 data-def="Total change in velocity required to perform a maneuver. Gravity drag and air resistance make launching from Earth far more expensive than launching from Mars.">
+          <h3 class="mb-2 mono text-xs font-bold uppercase tracking-wider text-sky-300">4. Delta-v &amp; Gravity Losses</h3>
+          <p class="text-xs leading-relaxed text-slate-300">
+            Think of <strong class="mono text-slate-100">Δv</strong> (delta-v) as a <strong class="text-sky-300">speed currency</strong>. Every maneuver—launching, escaping a planet, or braking—has a fixed Δv price tag.
+          </p>
+          <ul class="mt-2.5 space-y-1 text-[11px] text-slate-300">
+            <li>• <strong class="text-slate-100">Earth Ascent (~9.4 km/s):</strong> Heavy gravity (9.81 m/s²) + thick air.</li>
+            <li>• <strong class="text-emerald-300">Mars Ascent (~4.1 km/s):</strong> Lighter gravity (3.72 m/s²) + thin air.</li>
+          </ul>
+          <p class="mt-2 text-[11px] text-slate-400">
+            That’s why returning from Mars is dramatically cheaper than leaving Earth.
+          </p>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-auto border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300 sm:grid-cols-2">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Δv_leg (Leg Budget)" data-cat="Astrodynamics" data-def="Total Δv budgeted for a single mission leg (km/s)."><dt class="inline mono font-semibold text-sky-300">Δv_leg</dt> <dd class="inline text-slate-400">total leg budget (km/s)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Δv_orb (Orbital Δv)" data-cat="Astrodynamics" data-def="Ideal velocity change needed for orbital mechanics alone (km/s)."><dt class="inline mono font-semibold text-emerald-300">Δv_orb</dt> <dd class="inline text-slate-400">ideal orbital Δv</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Δv_grav (Gravity Loss)" data-cat="Astrodynamics" data-def="Extra Δv spent fighting gravity while hovering/climbing during ascent."><dt class="inline mono font-semibold text-amber-300">Δv_grav</dt> <dd class="inline text-slate-400">gravity ascent loss</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="Δv_drag (Drag Loss)" data-cat="Astrodynamics" data-def="Extra Δv lost to aerodynamic resistance through an atmosphere."><dt class="inline mono font-semibold text-purple-300">Δv_drag</dt> <dd class="inline text-slate-400">atmospheric drag loss</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <!-- Card 5: Mars ISRU (Sabatier Reaction) -->
+        <article class="flex flex-col rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Sabatier Reaction (Mars ISRU)"
+                 data-cat="Architecture"
+                 data-formula="CO₂ + 4H₂ → CH₄ + 2H₂O"
+                 data-def="Chemical reaction that turns Martian atmospheric CO₂ and hydrogen from water ice into methane (CH₄) rocket fuel and oxygen (via electrolysis).">
+          <h3 class="mb-2 mono text-xs font-bold uppercase tracking-wider text-emerald-300">5. Mars ISRU (Sabatier)</h3>
+          <p class="text-xs leading-relaxed text-slate-300">
+            Instead of hauling return fuel from Earth, <strong class="text-emerald-300">In-Situ Resource Utilization</strong> manufactures methane and liquid oxygen directly on Mars from local air and ice.
+          </p>
+          <div class="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-2.5 mono text-[11px] text-emerald-300">
+            CO₂ + 4H₂ → CH₄ + 2H₂O
+          </div>
+          <p class="mt-2.5 text-[11px] text-slate-400">
+            Breaks the exponential snowball by deleting return fuel mass from the Earth launch stack.
+          </p>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-auto border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300 sm:grid-cols-2">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="CO₂ (Carbon Dioxide)" data-cat="Architecture" data-def="Primary gas harvested from Mars' thin atmosphere for ISRU."><dt class="inline mono font-semibold text-amber-300">CO₂</dt> <dd class="inline text-slate-400">Martian CO₂ gas</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="H₂ (Hydrogen)" data-cat="Architecture" data-def="Hydrogen reactant from water ice electrolysis or initial import."><dt class="inline mono font-semibold text-sky-300">H₂</dt> <dd class="inline text-slate-400">hydrogen reactant</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="CH₄ (Methane)" data-cat="Architecture" data-def="Synthesized methane rocket fuel for Mars ascent and TEI."><dt class="inline mono font-semibold text-emerald-300">CH₄</dt> <dd class="inline text-slate-400">methane fuel</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="H₂O (Water)" data-cat="Architecture" data-def="Water byproduct, split via electrolysis to yield oxygen and hydrogen."><dt class="inline mono font-semibold text-purple-300">H₂O</dt> <dd class="inline text-slate-400">water byproduct</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1 sm:col-span-2" data-term="O₂ (Oxygen / LOX)" data-cat="Architecture" data-def="Liquid oxygen oxidizer produced via electrolysis of water."><dt class="inline mono font-semibold text-slate-200">O₂</dt> <dd class="inline text-slate-400">oxidizer (from electrolysis)</dd></div>
+            </dl>
+          </div>
+        </article>
+
+        <!-- Card 6: Aerobraking & LEO Refueling -->
+        <article class="flex flex-col rounded-xl border border-slate-800 bg-[#0b0f17]/90 p-4"
+                 tabindex="0"
+                 data-term="Aerobraking & LEO Refueling"
+                 data-cat="Architecture"
+                 data-def="Aerobraking turns kinetic energy into heat via atmospheric drag for 'free' Δv, while LEO refueling lets multiple smaller launches assemble the deep-space fuel load.">
+          <h3 class="mb-2 mono text-xs font-bold uppercase tracking-wider text-amber-300">6. Aerobraking &amp; LEO Refuel</h3>
+          <p class="text-xs leading-relaxed text-slate-300">
+            Two clever tricks slash Earth launch mass even further:
+          </p>
+          <ul class="mt-2.5 space-y-1.5 text-[11px] text-slate-300">
+            <li>• <strong class="text-amber-300">Aerobraking:</strong> Uses atmospheric friction as a brake—turning speed into heat instead of burning fuel.</li>
+            <li>• <strong class="text-sky-300">LEO Refueling:</strong> Tops off tanks in orbit so you don't need one gigantic rocket on Earth.</li>
+          </ul>
+          <!-- Variables / Symbols Key -->
+          <div class="mt-auto border-t border-slate-800/80 pt-2.5">
+            <div class="mb-1.5 mono text-[10px] font-bold uppercase tracking-wider text-slate-400">Variables / Symbols Key</div>
+            <dl class="grid grid-cols-1 gap-1 text-[10px] text-slate-300">
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="m_tanker (Tanker Capacity)" data-cat="Architecture" data-def="Propellant mass delivered to LEO per tanker launch (t)."><dt class="inline mono font-semibold text-sky-300">m_tanker</dt> <dd class="inline text-slate-400">propellant per tanker flight (t)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="N_tankers (Tanker Flights)" data-cat="Architecture" data-def="Required LEO tanker flights, rounded up via ceil(m_refuel / m_tanker)."><dt class="inline mono font-semibold text-amber-300">N_tankers</dt> <dd class="inline text-slate-400">required flights (ceil)</dd></div>
+              <div class="rounded bg-slate-900/70 px-2 py-1" data-term="f_aero (Aerobraking Savings)" data-cat="Astrodynamics" data-def="Fraction of capture/entry kinetic energy shed by atmospheric drag instead of propellant."><dt class="inline mono font-semibold text-emerald-300">f_aero</dt> <dd class="inline text-slate-400">aerobraking savings fraction</dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating Smart Hover Definition Popup -->
+  <div id="ares-tooltip" role="tooltip" aria-hidden="true"
+       class="rounded-xl border border-sky-500/35 bg-[#0f172a]/92 p-3.5 shadow-2xl shadow-black/70 backdrop-blur-md">
+    <div class="mb-1.5 flex items-center justify-between gap-2">
+      <div id="tt-title" class="mono text-xs font-bold tracking-wide text-slate-100">Term</div>
+      <span id="tt-cat" class="rounded-full border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 mono text-[9px] font-semibold uppercase tracking-wider text-sky-300">
+        Category
+      </span>
+    </div>
+    <p id="tt-def" class="text-[11px] leading-relaxed text-slate-300">Definition text.</p>
+    <div id="tt-formula" class="mt-2 hidden rounded-lg border border-slate-700/80 bg-slate-950/80 px-2.5 py-1.5 mono text-[10px] text-amber-300"></div>
+  </div>
+
+  <script>
+    /**
+     * AresBudget // Mars Round-Trip Visual Mission Planner
+     * Self-contained astrodynamics & Tsiolkovsky reverse mass solver.
+     */
+    (function () {
+      const G0 = 9.80665; // m/s^2
+      const EARTH_AU = 1.0;
+      const MARS_AU = 1.52368;
+      const EARTH_ECC = 0.01671;
+      const MARS_ECC = 0.09341;
+      const EARTH_PERIOD_DAYS = 365.256;
+      const MARS_PERIOD_DAYS = 686.98;
+      const OPTIMAL_PHASE_DEG = 44.4; // Approximate Hohmann transfer phase angle
+      const BASE_OUTBOUND_DAYS = 259;
+      const BASE_RETURN_DAYS = 259;
+      const SURFACE_STAY_DAYS = 460; // Typical synodic surface stay for ISRU
+
+      const ENGINES = {
+        rp1: { name: 'RP-1 / LOX', ispVac: 330, ispSl: 290 },
+        methalox: { name: 'Methalox', ispVac: 365, ispSl: 330 },
+        hydrolox: { name: 'Hydrolox', ispVac: 450, ispSl: 370 },
+        ntr: { name: 'NTR Hybrid', ispVac: 900, ispSl: 330 } // Uses Methalox SL for Earth ascent
+      };
+
+      const PRESETS = {
+        direct: {
+          engine: 'methalox',
+          payload: 40,
+          dryFrac: 0.14,
+          tankerCap: 100,
+          leoRefuel: false,
+          isru: false,
+          aero: false,
+          isruMass: 18,
+          windowOffset: 0
+        },
+        leo_refuel: {
+          engine: 'methalox',
+          payload: 40,
+          dryFrac: 0.14,
+          tankerCap: 100,
+          leoRefuel: true,
+          isru: false,
+          aero: true,
+          isruMass: 18,
+          windowOffset: 0
+        },
+        isru_flagship: {
+          engine: 'methalox',
+          payload: 40,
+          dryFrac: 0.14,
+          tankerCap: 100,
+          leoRefuel: false,
+          isru: true,
+          aero: true,
+          isruMass: 18,
+          windowOffset: 0
+        },
+        ntr_hybrid: {
+          engine: 'ntr',
+          payload: 40,
+          dryFrac: 0.16,
+          tankerCap: 100,
+          leoRefuel: true,
+          isru: true,
+          aero: true,
+          isruMass: 18,
+          windowOffset: 0
+        }
+      };
+
+      // Application State
+      const state = {
+        engine: 'methalox',
+        payload: 40,
+        dryFrac: 0.14,
+        tankerCap: 100,
+        leoRefuel: false,
+        isru: true,
+        aero: true,
+        isruMass: 18,
+        windowOffset: 0,
+        phaseGuide: true,
+        playing: true,
+        speed: 5,
+        progress: 0, // 0..1 normalized mission timeline
+        missionDay: 0 // Authoritative mission clock (days)
+      };
+
+      // DOM References
+      const els = {
+        engineSelect: document.getElementById('engine-select'),
+        ispReadout: document.getElementById('isp-readout'),
+        payloadSlider: document.getElementById('payload-slider'),
+        payloadVal: document.getElementById('payload-val'),
+        drySlider: document.getElementById('dry-slider'),
+        dryVal: document.getElementById('dry-val'),
+        tankerCapSlider: document.getElementById('tanker-cap-slider'),
+        tankerCapVal: document.getElementById('tanker-cap-val'),
+        toggleLeoRefuel: document.getElementById('toggle-leo-refuel'),
+        toggleIsru: document.getElementById('toggle-isru'),
+        toggleAero: document.getElementById('toggle-aero'),
+        isruWrap: document.getElementById('isru-overhead-wrap'),
+        isruMassSlider: document.getElementById('isru-mass-slider'),
+        isruMassVal: document.getElementById('isru-mass-val'),
+        windowSlider: document.getElementById('window-slider'),
+        windowOffsetVal: document.getElementById('window-offset-val'),
+        dvPenaltyBadge: document.getElementById('dv-penalty-badge'),
+        togglePhaseGuide: document.getElementById('toggle-phase-guide'),
+        resetWindowBtn: document.getElementById('reset-window-btn'),
+        playBtn: document.getElementById('play-btn'),
+        timelineSlider: document.getElementById('timeline-slider'),
+        phaseLabel: document.getElementById('phase-label'),
+        missionDayLabel: document.getElementById('mission-day-label'),
+        readoutDist: document.getElementById('readout-dist'),
+        readoutPhase: document.getElementById('readout-phase'),
+        readoutTransit: document.getElementById('readout-transit'),
+        legTableBody: document.getElementById('leg-table-body'),
+        feasibilityBanner: document.getElementById('feasibility-banner'),
+        feasibilityText: document.getElementById('feasibility-text'),
+        kpiImleo: document.getElementById('kpi-imleo'),
+        kpiImleoSub: document.getElementById('kpi-imleo-sub'),
+        kpiEarthFuel: document.getElementById('kpi-earth-fuel'),
+        kpiIsruFuel: document.getElementById('kpi-isru-fuel'),
+        kpiTankers: document.getElementById('kpi-tankers'),
+        kpiTankerSub: document.getElementById('kpi-tanker-sub'),
+        kpiDv: document.getElementById('kpi-dv'),
+        kpiDays: document.getElementById('kpi-days'),
+        kpiDaysSub: document.getElementById('kpi-days-sub'),
+        orbitCanvas: document.getElementById('orbit-canvas'),
+        breakdownCanvas: document.getElementById('breakdown-canvas'),
+        toggleQuickstartBtn: document.getElementById('toggle-quickstart-btn'),
+        quickstartBody: document.getElementById('quickstart-body'),
+        toggleEquationsBtn: document.getElementById('toggle-equations-btn'),
+        equationsBody: document.getElementById('equations-body'),
+        snowballText: document.getElementById('snowball-text'),
+        liveEqLine1: document.getElementById('live-eq-line1'),
+        liveEqLine2: document.getElementById('live-eq-line2')
+      };
+
+      const orbitCtx = els.orbitCanvas.getContext('2d');
+      const breakdownCtx = els.breakdownCanvas.getContext('2d');
+
+      // Definitions for the 6 mission legs in the budget table
+      const LEG_DEFS = {
+        'Earth Surface → LEO': {
+          cat: 'Astrodynamics',
+          def: 'Launch climb from Earth surface into Low Earth Orbit (~400 km). Accounts for gravity drag, aerodynamic drag, and orbital velocity (~7.8 km/s).'
+        },
+        'LEO → TMI (Outbound)': {
+          cat: 'Orbit',
+          def: 'Trans-Mars Injection burn that escapes Earth gravity and places the spacecraft onto an elliptical heliocentric trajectory toward Mars.'
+        },
+        'Mars Capture & EDL': {
+          cat: 'Astrodynamics',
+          def: 'Entry, Descent, and Landing at Mars. Aerobraking uses Mars’ thin CO₂ atmosphere to absorb most of the kinetic energy.'
+        },
+        'Mars Surface → LMO': {
+          cat: 'Astrodynamics',
+          def: 'Launch from the Martian surface back into Low Mars Orbit. Lower gravity (~0.38g) makes this much easier than Earth ascent.'
+        },
+        'LMO → TEI (Return)': {
+          cat: 'Orbit',
+          def: 'Trans-Earth Injection burn departing Mars orbit on a return transfer trajectory timed for Earth’s position.'
+        },
+        'Earth Entry & Landing': {
+          cat: 'Astrodynamics',
+          def: 'Final atmospheric deceleration and touchdown on Earth. With a heatshield, almost all braking energy is shed via drag.'
+        }
+      };
+
+      // Cache of interactive hit regions for Canvas tooltips
+      let breakdownSegments = [];
+      let orbitHotspots = [];
+
+      const tt = {
+        el: document.getElementById('ares-tooltip'),
+        title: document.getElementById('tt-title'),
+        cat: document.getElementById('tt-cat'),
+        def: document.getElementById('tt-def'),
+        formula: document.getElementById('tt-formula')
+      };
+
+      const CAT_STYLES = {
+        Astrodynamics: 'border-sky-500/35 bg-sky-500/15 text-sky-300',
+        Propulsion: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
+        Architecture: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
+        Orbit: 'border-purple-500/35 bg-purple-500/15 text-purple-300'
+      };
+
+      function showTooltip(info, clientX, clientY) {
+        if (!info || !info.term || !info.def) return;
+        tt.title.textContent = info.term;
+        tt.def.textContent = info.def;
+        const cat = info.cat || 'Astrodynamics';
+        tt.cat.textContent = cat;
+        tt.cat.className = `rounded-full border px-2 py-0.5 mono text-[9px] font-semibold uppercase tracking-wider ${CAT_STYLES[cat] || CAT_STYLES.Astrodynamics}`;
+
+        if (info.formula) {
+          tt.formula.textContent = info.formula;
+          tt.formula.classList.remove('hidden');
+        } else {
+          tt.formula.classList.add('hidden');
+        }
+
+        tt.el.classList.add('is-visible');
+        tt.el.setAttribute('aria-hidden', 'false');
+        positionTooltip(clientX, clientY);
+      }
+
+      function positionTooltip(clientX, clientY) {
+        const margin = 14;
+        const offset = 16;
+        const rect = tt.el.getBoundingClientRect();
+        let x = clientX + offset;
+        let y = clientY + offset;
+
+        if (x + rect.width + margin > window.innerWidth) {
+          x = clientX - rect.width - offset;
+        }
+        if (y + rect.height + margin > window.innerHeight) {
+          y = clientY - rect.height - offset;
+        }
+        x = Math.max(margin, Math.min(x, window.innerWidth - rect.width - margin));
+        y = Math.max(margin, Math.min(y, window.innerHeight - rect.height - margin));
+
+        tt.el.style.left = `${x}px`;
+        tt.el.style.top = `${y}px`;
+      }
+
+      function hideTooltip() {
+        tt.el.classList.remove('is-visible');
+        tt.el.setAttribute('aria-hidden', 'true');
+      }
+
+      /**
+       * Reverse Tsiolkovsky solver for a single mission leg.
+       * Accounts for structural dry mass overhead proportional to propellant.
+       */
+      function solveLeg(finalMass, dvKmS, ispSec, dryFrac) {
+        const dv = dvKmS * 1000;
+        const ve = ispSec * G0;
+        const massRatio = Math.exp(dv / ve);
+        const totalPropNeeded = finalMass * (massRatio - 1);
+        // Effective dry mass factor keeps solver well-conditioned
+        const safeDryFrac = Math.min(dryFrac, 0.35);
+        const propellant = totalPropNeeded / (1 - safeDryFrac * 0.25);
+        const dryOverhead = propellant * safeDryFrac * 0.25;
+        const startMass = finalMass + propellant + dryOverhead;
+        return { startMass, propellant, dryOverhead };
+      }
+
+      /**
+       * Computes full round-trip Mars mission budget.
+       */
+      function computeMission() {
+        const eng = ENGINES[state.engine];
+        const offsetDeg = state.windowOffset;
+        const normOffset = Math.abs(offsetDeg) / 60; // 0..1
+
+        // Non-optimal launch windows increase Δv and shift transit duration
+        const dvPenalty = Number((Math.pow(normOffset, 1.65) * 2.15).toFixed(2));
+        const outboundDays = Math.round(BASE_OUTBOUND_DAYS + normOffset * 75 * (offsetDeg >= 0 ? 1 : -0.35));
+        const returnDays = Math.round(BASE_RETURN_DAYS + normOffset * 65);
+        const totalDays = outboundDays + SURFACE_STAY_DAYS + returnDays;
+        const stayEndDay = outboundDays + SURFACE_STAY_DAYS;
+
+        const tpsMass = state.aero ? state.payload * 0.16 : state.payload * 0.04;
+        const isruOverhead = state.isru ? state.isruMass : 0;
+
+        // Per-leg Δv budgets (km/s)
+        const dvLegs = {
+          earthEntry: state.aero ? 0.35 : 1.4,
+          tei: 2.4 + dvPenalty * 0.35,
+          marsAscent: 4.1,
+          marsCapture: state.aero ? 0.85 : 2.3,
+          tmi: 3.6 + dvPenalty * 0.65,
+          earthAscent: 9.4
+        };
+
+        const legs = [];
+        let earthFuel = 0;
+        let isruFuel = 0;
+        let dryTotal = state.payload * state.dryFrac + tpsMass + isruOverhead;
+
+        // 1. Earth Entry & Landing (working backwards from payload)
+        let massAfter = state.payload + tpsMass;
+        const l1 = solveLeg(massAfter, dvLegs.earthEntry, eng.ispVac, state.dryFrac);
+        earthFuel += l1.propellant;
+        dryTotal += l1.dryOverhead;
+        legs.unshift({
+          name: 'Earth Entry & Landing',
+          dv: dvLegs.earthEntry,
+          startMass: l1.startMass,
+          propellant: l1.propellant,
+          source: state.aero ? 'Earth (Aero)' : 'Earth'
+        });
+
+        // 2. Trans-Earth Injection (TEI)
+        const l2 = solveLeg(l1.startMass, dvLegs.tei, eng.ispVac, state.dryFrac);
+        if (state.isru) {
+          isruFuel += l2.propellant;
+        } else {
+          earthFuel += l2.propellant;
+        }
+        dryTotal += l2.dryOverhead;
+        legs.unshift({
+          name: 'LMO → TEI (Return)',
+          dv: dvLegs.tei,
+          startMass: l2.startMass,
+          propellant: l2.propellant,
+          source: state.isru ? 'Mars ISRU' : 'Earth'
+        });
+
+        // 3. Mars Surface -> LMO Ascent
+        const ascentBase = l2.startMass + isruOverhead;
+        const l3 = solveLeg(ascentBase, dvLegs.marsAscent, eng.ispVac, state.dryFrac);
+        if (state.isru) {
+          isruFuel += l3.propellant;
+        } else {
+          earthFuel += l3.propellant;
+        }
+        dryTotal += l3.dryOverhead;
+        legs.unshift({
+          name: 'Mars Surface → LMO',
+          dv: dvLegs.marsAscent,
+          startMass: l3.startMass,
+          propellant: l3.propellant,
+          source: state.isru ? 'Mars ISRU' : 'Earth'
+        });
+
+        // 4. Mars Capture & EDL
+        const l4 = solveLeg(l3.startMass, dvLegs.marsCapture, eng.ispVac, state.dryFrac);
+        earthFuel += l4.propellant;
+        dryTotal += l4.dryOverhead;
+        legs.unshift({
+          name: 'Mars Capture & EDL',
+          dv: dvLegs.marsCapture,
+          startMass: l4.startMass,
+          propellant: l4.propellant,
+          source: state.aero ? 'Earth (Aero)' : 'Earth'
+        });
+
+        // 5. LEO -> Trans-Mars Injection (TMI)
+        const l5 = solveLeg(l4.startMass, dvLegs.tmi, eng.ispVac, state.dryFrac);
+        const refueledInLeo = state.leoRefuel ? l5.propellant : 0;
+        earthFuel += l5.propellant;
+        dryTotal += l5.dryOverhead;
+        legs.unshift({
+          name: 'LEO → TMI (Outbound)',
+          dv: dvLegs.tmi,
+          startMass: l5.startMass,
+          propellant: l5.propellant,
+          source: state.leoRefuel ? 'LEO Refueled' : 'Earth'
+        });
+
+        // 6. Earth Surface -> LEO Ascent
+        const imleo = l5.startMass;
+        const l6 = solveLeg(imleo, dvLegs.earthAscent, eng.ispSl, state.dryFrac);
+        earthFuel += l6.propellant;
+        dryTotal += l6.dryOverhead;
+        legs.unshift({
+          name: 'Earth Surface → LEO',
+          dv: dvLegs.earthAscent,
+          startMass: l6.startMass,
+          propellant: l6.propellant,
+          source: 'Earth (SL)'
+        });
+
+        const tankerFlights = state.leoRefuel
+          ? Math.max(1, Math.ceil(refueledInLeo / state.tankerCap))
+          : 0;
+
+        const totalDv = Object.values(dvLegs).reduce((a, b) => a + b, 0);
+
+        return {
+          legs,
+          imleo,
+          earthFuel,
+          isruFuel,
+          dryTotal,
+          payload: state.payload,
+          tankerFlights,
+          refueledInLeo,
+          totalDv,
+          dvPenalty,
+          outboundDays,
+          stayEndDay,
+          returnDays,
+          totalDays
+        };
+      }
+
+      function formatMass(t) {
+        if (!isFinite(t) || t > 1e9) return '∞ t';
+        if (t >= 100000) return `${(t / 1000).toFixed(1)}k t`;
+        return `${Math.round(t).toLocaleString()} t`;
+      }
+
+      function updateUI(mission) {
+        const eng = ENGINES[state.engine];
+        els.ispReadout.textContent = `Isp ${eng.ispVac}s vac / ${eng.ispSl}s SL`;
+        els.payloadVal.textContent = `${state.payload} t`;
+        els.dryVal.textContent = `${Math.round(state.dryFrac * 100)}%`;
+        els.tankerCapVal.textContent = `${state.tankerCap} t`;
+        els.isruMassVal.textContent = `${state.isruMass} t`;
+        els.isruWrap.classList.toggle('opacity-45', !state.isru);
+
+        const dayShift = Math.round((state.windowOffset / 60) * 45);
+        els.windowOffsetVal.textContent = `${state.windowOffset >= 0 ? '+' : ''}${state.windowOffset}° (${dayShift >= 0 ? '+' : ''}${dayShift}d)`;
+
+        if (mission.dvPenalty < 0.05) {
+          els.dvPenaltyBadge.textContent = 'OPTIMAL (0.00 km/s)';
+          els.dvPenaltyBadge.className = 'mono rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300';
+        } else {
+          els.dvPenaltyBadge.textContent = `+${mission.dvPenalty.toFixed(2)} km/s PENALTY`;
+          els.dvPenaltyBadge.className = 'mono rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300';
+        }
+
+        // KPIs
+        els.kpiImleo.textContent = formatMass(mission.imleo);
+        els.kpiImleoSub.textContent = state.leoRefuel ? 'Refueled in LEO' : 'Unrefueled stack';
+        els.kpiEarthFuel.textContent = formatMass(mission.earthFuel);
+        els.kpiIsruFuel.textContent = formatMass(mission.isruFuel);
+        els.kpiTankers.textContent = state.leoRefuel ? `${mission.tankerFlights}` : '0';
+        els.kpiTankerSub.textContent = state.leoRefuel ? `${Math.round(mission.refueledInLeo)}t transferred` : 'Refueling off';
+        els.kpiDv.textContent = `${mission.totalDv.toFixed(1)} km/s`;
+        els.kpiDays.textContent = `${mission.totalDays} d`;
+        els.kpiDaysSub.textContent = `${mission.outboundDays}d + ${SURFACE_STAY_DAYS}d + ${mission.returnDays}d`;
+
+        // Feasibility Warning
+        if (mission.imleo > 100000) {
+          els.feasibilityBanner.classList.remove('hidden');
+          els.feasibilityText.textContent = `IMLEO exceeds 100,000 t (${formatMass(mission.imleo)}). Enable Mars ISRU, LEO Refueling, Aerobraking, or switch to NTR Hybrid to tame mass-ratio growth.`;
+        } else {
+          els.feasibilityBanner.classList.add('hidden');
+        }
+
+        // Live Exponential Snowball Insight Box
+        const fuelPerTon = mission.payload > 0 ? (mission.earthFuel / mission.payload) : 0;
+        const fuelPerTonStr = fuelPerTon >= 1000 ? `${(fuelPerTon / 1000).toFixed(1)}k` : Math.round(fuelPerTon).toLocaleString();
+        const isruNote = state.isru
+          ? `With <strong class="text-emerald-300">Mars ISRU ON</strong>, you save hauling ${formatMass(mission.isruFuel)} of return fuel from Earth.`
+          : `Turn on <strong class="text-emerald-300">Mars ISRU</strong> to avoid hauling return fuel from Earth.`;
+        els.snowballText.innerHTML = `At your current settings, every <strong class="text-white">1 ton</strong> of return payload costs <strong class="text-sky-300">${fuelPerTonStr} tons</strong> of Earth launch propellant. ${isruNote}`;
+
+        // Live Tsiolkovsky Equation Plug-In (TMI Burn)
+        const tmiLeg = mission.legs.find((l) => l.name.includes('TMI'));
+        if (tmiLeg && els.liveEqLine1 && els.liveEqLine2) {
+          const massRatio = Math.exp((tmiLeg.dv * 1000) / (eng.ispVac * G0));
+          els.liveEqLine1.textContent = `Δv = ${tmiLeg.dv.toFixed(2)} km/s  |  Isp = ${eng.ispVac} s (${eng.name})`;
+          els.liveEqLine2.textContent = `m₀ / m_f = exp(${(tmiLeg.dv * 1000).toFixed(0)} / ${(eng.ispVac * G0).toFixed(0)}) = ${massRatio.toFixed(2)}× heavier`;
+        }
+
+        // Leg Table
+        els.legTableBody.innerHTML = mission.legs
+          .map((leg) => {
+            const meta = LEG_DEFS[leg.name] || { cat: 'Astrodynamics', def: 'Mission leg in the reverse-solved Δv budget.' };
+            const badgeColor = leg.source.includes('ISRU')
+              ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'
+              : leg.source.includes('Refueled')
+              ? 'text-sky-300 bg-sky-500/10 border-sky-500/30'
+              : leg.source.includes('Aero')
+              ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+              : 'text-slate-300 bg-slate-800/80 border-slate-700';
+
+            return `
+              <tr class="hover:bg-slate-900/50"
+                  tabindex="0"
+                  data-term="${leg.name}"
+                  data-cat="${meta.cat}"
+                  data-def="${meta.def}"
+                  data-formula="Δv: ${leg.dv.toFixed(2)} km/s  |  Propellant: ${formatMass(leg.propellant)}">
+                <td class="px-4 py-2.5 font-medium text-slate-200">${leg.name}</td>
+                <td class="px-3 py-2.5 text-right text-sky-300">${leg.dv.toFixed(2)}</td>
+                <td class="px-3 py-2.5 text-right text-slate-300">${formatMass(leg.startMass)}</td>
+                <td class="px-3 py-2.5 text-right font-semibold text-slate-100">${formatMass(leg.propellant)}</td>
+                <td class="px-4 py-2.5">
+                  <span class="inline-block rounded border px-2 py-0.5 text-[10px] ${badgeColor}">${leg.source}</span>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+
+        drawBreakdownChart(mission);
+      }
+
+      /**
+       * Renders the horizontal stacked mass breakdown chart and registers
+       * hoverable tooltip segments for Earth fuel, ISRU fuel, dry mass, and payload.
+       */
+      function drawBreakdownChart(mission) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = els.breakdownCanvas.getBoundingClientRect();
+        const w = Math.max(280, rect.width);
+        const h = 128;
+        if (els.breakdownCanvas.width !== w * dpr || els.breakdownCanvas.height !== h * dpr) {
+          els.breakdownCanvas.width = w * dpr;
+          els.breakdownCanvas.height = h * dpr;
+        }
+
+        const ctx = breakdownCtx;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const padX = 18;
+        const barY = 38;
+        const barH = 38;
+        const barW = Math.max(100, w - padX * 2);
+
+        const total = Math.max(
+          1,
+          mission.earthFuel + mission.isruFuel + mission.dryTotal + mission.payload
+        );
+
+        const parts = [
+          {
+            term: 'Earth Launch Propellant',
+            cat: 'Propulsion',
+            val: mission.earthFuel,
+            color: '#38bdf8',
+            def: 'Total fuel and oxidizer launched from Earth (including ascent to LEO, TMI, and any non-ISRU return burns).'
+          },
+          {
+            term: 'Mars ISRU Propellant',
+            cat: 'Architecture',
+            val: mission.isruFuel,
+            color: '#34d399',
+            def: 'Methane/LOX synthesized on Mars using atmospheric CO₂ and local water ice, eliminating the need to haul return fuel from Earth.'
+          },
+          {
+            term: 'Dry / TPS / ISRU Mass',
+            cat: 'Propulsion',
+            val: mission.dryTotal,
+            color: '#f59e0b',
+            def: 'Structural dry mass overhead: rocket tanks, engines, Thermal Protection System (heatshield), and optional Mars ISRU plant.'
+          },
+          {
+            term: 'Return / Hab Payload',
+            cat: 'Astrodynamics',
+            val: mission.payload,
+            color: '#c084fc',
+            def: 'Useful crew habitat, life support, science gear, and samples returning to Earth.'
+          }
+        ];
+
+        // Header line inside canvas
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`TOTAL SYSTEM MASS: ${formatMass(total).toUpperCase()}`, padX, 22);
+        ctx.textAlign = 'right';
+        ctx.fillText('HOVER SEGMENTS FOR DETAILS', w - padX, 22);
+
+        // Background track
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.roundRect(padX, barY, barW, barH, 8);
+        ctx.fill();
+
+        breakdownSegments = [];
+        let cursorX = padX;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(padX, barY, barW, barH, 8);
+        ctx.clip();
+
+        for (const p of parts) {
+          if (p.val <= 0) continue;
+          const segW = Math.max(0, (p.val / total) * barW);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(cursorX, barY, segW, barH);
+
+          const pct = (p.val / total) * 100;
+          breakdownSegments.push({
+            x: cursorX,
+            y: barY,
+            w: segW,
+            h: barH,
+            term: p.term,
+            cat: p.cat,
+            def: p.def,
+            formula: `${formatMass(p.val)}  (${pct.toFixed(1)}% of total)`
+          });
+
+          if (segW > 46) {
+            ctx.fillStyle = '#0b0f17';
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${pct.toFixed(0)}%`, cursorX + segW / 2, barY + barH / 2 + 3.5);
+          }
+
+          cursorX += segW;
+        }
+        ctx.restore();
+
+        // Compact numeric readout footer
+        const colW = barW / 4;
+        ctx.textAlign = 'left';
+        parts.forEach((p, idx) => {
+          const lx = padX + idx * colW;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(lx, barY + barH + 16, 7, 7);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '600 10px "JetBrains Mono", monospace';
+          ctx.fillText(formatMass(p.val), lx + 11, barY + barH + 23);
+        });
+
+        ctx.restore();
+      }
+
+      /**
+       * Solves Kepler's equation M = E - e * sin(E) via Newton-Raphson.
+       */
+      function solveKeplerEquation(meanAnomaly, eccentricity) {
+        const e = Math.max(0, Math.min(0.95, eccentricity));
+        const M = ((meanAnomaly % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        let E = e < 0.8 ? M : Math.PI;
+        for (let iter = 0; iter < 12; iter++) {
+          const f = E - e * Math.sin(E) - M;
+          const fPrime = 1 - e * Math.cos(E);
+          const delta = f / (Math.abs(fPrime) > 1e-9 ? fPrime : 1e-9);
+          E -= delta;
+          if (Math.abs(delta) < 1e-10) break;
+        }
+        return E;
+      }
+
+      /**
+       * Computes heliocentric polar coordinates (rAu, trueAnomaly) from mean anomaly.
+       */
+      function keplerPosition(semiMajorAu, eccentricity, meanAnomaly) {
+        const E = solveKeplerEquation(meanAnomaly, eccentricity);
+        const cosE = Math.cos(E);
+        const sinE = Math.sin(E);
+        const sqrtOneMinusE2 = Math.sqrt(Math.max(0, 1 - eccentricity * eccentricity));
+        const rAu = semiMajorAu * (1 - eccentricity * cosE);
+        const trueAnomaly = Math.atan2(sqrtOneMinusE2 * sinE, cosE - eccentricity);
+        return { rAu, trueAnomaly, E };
+      }
+
+      /**
+       * Computes the synodic launch-window departure and intercept angles so
+       * outbound and return transfer arcs anchor cleanly to planet positions.
+       */
+      function computeSynodicPhasing(mission, launchOffsetRad) {
+        const earthMeanRate = (Math.PI * 2) / EARTH_PERIOD_DAYS;
+        const marsMeanRate = (Math.PI * 2) / MARS_PERIOD_DAYS;
+        const optimalPhaseRad = OPTIMAL_PHASE_DEG * (Math.PI / 180);
+
+        const earthDepartureM = -1.15 + launchOffsetRad;
+        const marsDepartureM = earthDepartureM + optimalPhaseRad;
+        const marsArrivalM = marsDepartureM + marsMeanRate * mission.outboundDays;
+
+        const marsReturnDepartureM = marsDepartureM + marsMeanRate * mission.stayEndDay;
+        const earthArrivalM = earthDepartureM + earthMeanRate * mission.totalDays;
+
+        return {
+          earthDepartureM,
+          marsDepartureM,
+          marsArrivalM,
+          marsReturnDepartureM,
+          earthArrivalM,
+          earthMeanRate,
+          marsMeanRate
+        };
+      }
+
+      /**
+       * Evaluates a Keplerian conic transfer arc between two endpoints using
+       * prograde (counter-clockwise) angle unwrapping so the arc always touches
+       * Earth and Mars cleanly at departure and arrival.
+       */
+      function sampleTransferArc(cx, cy, maxOrbitR, rStartAu, rEndAu, startAngle, endAngle, t, ecc) {
+        const clampedT = Math.max(0, Math.min(1, t));
+        // Unwrap endAngle so the spacecraft always sweeps forward (prograde)
+        let dAngle = endAngle - startAngle;
+        while (dAngle <= 0) dAngle += Math.PI * 2;
+        if (dAngle > Math.PI * 1.95) dAngle -= Math.PI * 2;
+
+        // Kepler-like area-sweep easing (faster near perihelion / inner Sun side)
+        const meanSweep = clampedT * Math.PI;
+        const E = solveKeplerEquation(meanSweep, ecc);
+        const sweepFrac = (E - ecc * Math.sin(E)) / Math.PI;
+
+        const evalAt = (u) => {
+          const angle = startAngle + dAngle * u;
+          // Smooth periapsis/apoapsis blend that starts at rStartAu and ends at rEndAu
+          const blend = 0.5 * (1 - Math.cos(u * Math.PI));
+          const rAu = rStartAu + (rEndAu - rStartAu) * blend;
+          const rPx = maxOrbitR * (rAu / MARS_AU);
+          return {
+            x: cx + Math.cos(angle) * rPx,
+            y: cy + Math.sin(angle) * rPx,
+            rAu
+          };
+        };
+
+        const curr = evalAt(sweepFrac);
+        const eps = 0.015;
+        const prev = evalAt(Math.max(0, sweepFrac - eps));
+        const next = evalAt(Math.min(1, sweepFrac + eps));
+        const heading = Math.atan2(next.y - prev.y, next.x - prev.x);
+
+        return { x: curr.x, y: curr.y, rAu: curr.rAu, heading };
+      }
+
+      /**
+       * Determines current mission phase from authoritative mission day.
+       */
+      function getMissionPhase(p, mission) {
+        const totalDays = Math.max(1, mission.totalDays);
+        const day = Math.max(0, Math.min(totalDays, state.missionDay));
+        if (day < totalDays * 0.04) return { name: 'LEO ASCENT', day: Math.round(day), color: '#38bdf8' };
+        if (day < totalDays * 0.10) return { name: 'TMI BURN', day: Math.round(day), color: '#38bdf8' };
+        if (day < mission.outboundDays) return { name: 'OUTBOUND CRUISE', day: Math.round(day), color: '#38bdf8' };
+        if (day < mission.outboundDays + totalDays * 0.04) return { name: 'MARS ENTRY & EDL', day: Math.round(day), color: '#f59e0b' };
+        if (day < mission.stayEndDay) return { name: 'SURFACE / ISRU OPS', day: Math.round(day), color: '#34d399' };
+        if (day < mission.stayEndDay + totalDays * 0.05) return { name: 'MARS ASCENT & TEI', day: Math.round(day), color: '#34d399' };
+        if (day < totalDays * 0.97) return { name: 'RETURN CRUISE', day: Math.round(day), color: '#34d399' };
+        return { name: 'EARTH ENTRY', day: Math.round(day), color: '#f59e0b' };
+      }
+
+      /**
+       * Draws the 2D heliocentric orbital mechanics canvas using the authoritative
+       * mission clock and Keplerian planet/transfer phasing.
+       */
+      function drawOrbitCanvas(mission) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = els.orbitCanvas.getBoundingClientRect();
+        const w = Math.max(320, rect.width);
+        const h = 430;
+        if (els.orbitCanvas.width !== w * dpr || els.orbitCanvas.height !== h * dpr) {
+          els.orbitCanvas.width = w * dpr;
+          els.orbitCanvas.height = h * dpr;
+        }
+
+        const ctx = orbitCtx;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const cx = w / 2;
+        const cy = h / 2;
+        const maxOrbitR = Math.min(w, h) * 0.42;
+        const earthR = maxOrbitR * (EARTH_AU / MARS_AU);
+        const marsR = maxOrbitR;
+
+        // Orbit rings (true Keplerian ellipses matching keplerPosition)
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 128; i++) {
+          const M = (i / 128) * Math.PI * 2;
+          const p = keplerPosition(EARTH_AU, EARTH_ECC, M);
+          const pr = maxOrbitR * (p.rAu / MARS_AU);
+          const px = cx + Math.cos(p.trueAnomaly) * pr;
+          const py = cy + Math.sin(p.trueAnomaly) * pr;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.30)';
+        ctx.beginPath();
+        for (let i = 0; i <= 128; i++) {
+          const M = (i / 128) * Math.PI * 2;
+          const p = keplerPosition(MARS_AU, MARS_ECC, M);
+          const pr = maxOrbitR * (p.rAu / MARS_AU);
+          const px = cx + Math.cos(p.trueAnomaly) * pr;
+          const py = cy + Math.sin(p.trueAnomaly) * pr;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        const launchOffsetRad = state.windowOffset * (Math.PI / 180);
+        const phasing = computeSynodicPhasing(mission, launchOffsetRad);
+
+        // Anchor positions for outbound and return arcs
+        const earthDepPos = keplerPosition(EARTH_AU, EARTH_ECC, phasing.earthDepartureM);
+        const marsArrPos = keplerPosition(MARS_AU, MARS_ECC, phasing.marsArrivalM);
+        const marsRetDepPos = keplerPosition(MARS_AU, MARS_ECC, phasing.marsReturnDepartureM);
+        const earthArrPos = keplerPosition(EARTH_AU, EARTH_ECC, phasing.earthArrivalM);
+
+        if (state.phaseGuide) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(earthDepPos.trueAnomaly) * marsR * 1.08, cy + Math.sin(earthDepPos.trueAnomaly) * marsR * 1.08);
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(marsArrPos.trueAnomaly) * marsR * 1.08, cy + Math.sin(marsArrPos.trueAnomaly) * marsR * 1.08);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Outbound transfer arc (sampled along Keplerian conic sweep)
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i <= 48; i++) {
+          const u = i / 48;
+          const pt = sampleTransferArc(
+            cx, cy, maxOrbitR,
+            earthDepPos.rAu, marsArrPos.rAu,
+            earthDepPos.trueAnomaly, marsArrPos.trueAnomaly,
+            u, 0.22
+          );
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+
+        // Return transfer arc (dashed emerald)
+        ctx.strokeStyle = '#34d399';
+        ctx.beginPath();
+        for (let i = 0; i <= 48; i++) {
+          const u = i / 48;
+          const pt = sampleTransferArc(
+            cx, cy, maxOrbitR,
+            marsRetDepPos.rAu, earthArrPos.rAu,
+            marsRetDepPos.trueAnomaly, earthArrPos.trueAnomaly,
+            u, 0.22
+          );
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Sun
+        const sunGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 24);
+        sunGrad.addColorStop(0, '#fef08a');
+        sunGrad.addColorStop(0.5, '#f59e0b');
+        sunGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Authoritative mission day & Keplerian planet positions
+        const simDays = state.missionDay;
+        const earthPos = keplerPosition(
+          EARTH_AU,
+          EARTH_ECC,
+          phasing.earthDepartureM + phasing.earthMeanRate * simDays
+        );
+        const marsPos = keplerPosition(
+          MARS_AU,
+          MARS_ECC,
+          phasing.marsDepartureM + phasing.marsMeanRate * simDays
+        );
+
+        const ex = cx + Math.cos(earthPos.trueAnomaly) * maxOrbitR * (earthPos.rAu / MARS_AU);
+        const ey = cy + Math.sin(earthPos.trueAnomaly) * maxOrbitR * (earthPos.rAu / MARS_AU);
+        const mx = cx + Math.cos(marsPos.trueAnomaly) * maxOrbitR * (marsPos.rAu / MARS_AU);
+        const my = cy + Math.sin(marsPos.trueAnomaly) * maxOrbitR * (marsPos.rAu / MARS_AU);
+
+        // Earth marker
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mars marker
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spacecraft position & velocity-tangent heading from authoritative clock
+        let sx = ex;
+        let sy = ey;
+        let rAu = earthPos.rAu;
+        let headingAngle = earthPos.trueAnomaly + Math.PI / 2;
+        let activeBurn = false;
+
+        if (simDays <= mission.outboundDays) {
+          const u = mission.outboundDays > 0 ? simDays / mission.outboundDays : 0;
+          const pt = sampleTransferArc(
+            cx, cy, maxOrbitR,
+            earthDepPos.rAu, marsArrPos.rAu,
+            earthDepPos.trueAnomaly, marsArrPos.trueAnomaly,
+            u, 0.22
+          );
+          sx = pt.x;
+          sy = pt.y;
+          rAu = pt.rAu;
+          headingAngle = pt.heading;
+          activeBurn = u < 0.14 || u > 0.90;
+        } else if (simDays <= mission.stayEndDay) {
+          sx = mx;
+          sy = my;
+          rAu = marsPos.rAu;
+          headingAngle = marsPos.trueAnomaly + Math.PI / 2;
+          activeBurn = false;
+        } else {
+          const retSpan = Math.max(1, mission.totalDays - mission.stayEndDay);
+          const u = (simDays - mission.stayEndDay) / retSpan;
+          const pt = sampleTransferArc(
+            cx, cy, maxOrbitR,
+            marsRetDepPos.rAu, earthArrPos.rAu,
+            marsRetDepPos.trueAnomaly, earthArrPos.trueAnomaly,
+            u, 0.22
+          );
+          sx = pt.x;
+          sy = pt.y;
+          rAu = pt.rAu;
+          headingAngle = pt.heading;
+          activeBurn = u < 0.14 || u > 0.90;
+        }
+
+        // Spacecraft halo & oriented rocket icon
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(headingAngle);
+
+        // Glowing engine plume during active transfer / burn phases
+        if (activeBurn) {
+          const flicker = 0.85 + 0.25 * Math.sin(performance.now() * 0.03);
+          const plumeGrad = ctx.createLinearGradient(-7, 0, -18 * flicker, 0);
+          plumeGrad.addColorStop(0, '#fef08a');
+          plumeGrad.addColorStop(0.45, '#fb923c');
+          plumeGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = plumeGrad;
+          ctx.beginPath();
+          ctx.moveTo(-7, -2.6);
+          ctx.lineTo(-18 * flicker, 0);
+          ctx.lineTo(-7, 2.6);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Fins
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(-4, -3.2);
+        ctx.lineTo(-8.5, -7.2);
+        ctx.lineTo(-7.2, -2.2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(-4, 3.2);
+        ctx.lineTo(-8.5, 7.2);
+        ctx.lineTo(-7.2, 2.2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Fuselage
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.roundRect(-7.5, -3.2, 10.5, 6.4, 1.5);
+        ctx.fill();
+
+        // Nose cone
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(3, -3.2);
+        ctx.lineTo(10.5, 0);
+        ctx.lineTo(3, 3.2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Cockpit window accent
+        ctx.fillStyle = '#0ea5e9';
+        ctx.beginPath();
+        ctx.arc(3.2, 0, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        // Update canvas hover hotspots for contextual definitions
+        orbitHotspots = [
+          {
+            kind: 'point', x: sx, y: sy, r: 16,
+            term: 'Mars Transfer Vehicle',
+            cat: 'Astrodynamics',
+            def: 'Active spacecraft position along the round-trip timeline. Currently in phase: ' + getMissionPhase(state.progress, mission).name + '.',
+            formula: `r = ${rAu.toFixed(2)} AU  |  Day ${getMissionPhase(state.progress, mission).day} / ${mission.totalDays}`
+          },
+          {
+            kind: 'point', x: ex, y: ey, r: 15,
+            term: 'Earth (1.00 AU)',
+            cat: 'Orbit',
+            def: 'Departure and return planet orbiting the Sun every 365.26 days. Deep gravity well drives the 9.4 km/s ascent Δv.'
+          },
+          {
+            kind: 'point', x: mx, y: my, r: 15,
+            term: 'Mars (1.52 AU)',
+            cat: 'Orbit',
+            def: 'Target planet orbiting the Sun every 687 days. Lower gravity (0.38g) and thin CO₂ atmosphere enable aerobraking and ISRU.'
+          },
+          {
+            kind: 'point', x: cx, y: cy, r: 22,
+            term: 'The Sun',
+            cat: 'Orbit',
+            def: 'Central star governing Keplerian orbital velocities and the 26-month synodic launch window between Earth and Mars.'
+          },
+          {
+            kind: 'ring', cx, cy, r: earthR, tol: 10,
+            term: "Earth's Orbit (1.00 AU)",
+            cat: 'Orbit',
+            def: 'Reference circular heliocentric path of Earth. Period: 365.26 days.'
+          },
+          {
+            kind: 'ring', cx, cy, r: marsR, tol: 10,
+            term: "Mars's Orbit (1.52 AU)",
+            cat: 'Orbit',
+            def: 'Reference circular heliocentric path of Mars. Period: 686.98 days.'
+          }
+        ];
+
+        // Telemetry HUD text updates
+        const phase = getMissionPhase(state.progress, mission);
+        els.phaseLabel.textContent = phase.name;
+        els.phaseLabel.style.color = phase.color;
+        els.missionDayLabel.textContent = `Day ${phase.day} / ${mission.totalDays}`;
+        els.readoutDist.textContent = `r: ${rAu.toFixed(2)} AU`;
+        els.readoutPhase.textContent = `φ: ${(OPTIMAL_PHASE_DEG + state.windowOffset).toFixed(1)}°`;
+        els.readoutTransit.textContent = `Transit: ${mission.outboundDays}d`;
+
+        ctx.restore();
+      }
+
+      // Event Listeners
+      function bindEvents() {
+        els.engineSelect.addEventListener('change', (e) => {
+          state.engine = e.target.value;
+          refresh();
+        });
+        els.payloadSlider.addEventListener('input', (e) => {
+          state.payload = Number(e.target.value);
+          refresh();
+        });
+        els.drySlider.addEventListener('input', (e) => {
+          state.dryFrac = Number(e.target.value) / 100;
+          refresh();
+        });
+        els.tankerCapSlider.addEventListener('input', (e) => {
+          state.tankerCap = Number(e.target.value);
+          refresh();
+        });
+        els.toggleLeoRefuel.addEventListener('change', (e) => {
+          state.leoRefuel = e.target.checked;
+          refresh();
+        });
+        els.toggleIsru.addEventListener('change', (e) => {
+          state.isru = e.target.checked;
+          refresh();
+        });
+        els.toggleAero.addEventListener('change', (e) => {
+          state.aero = e.target.checked;
+          refresh();
+        });
+        els.isruMassSlider.addEventListener('input', (e) => {
+          state.isruMass = Number(e.target.value);
+          refresh();
+        });
+        els.windowSlider.addEventListener('input', (e) => {
+          state.windowOffset = Number(e.target.value);
+          refresh();
+        });
+        els.togglePhaseGuide.addEventListener('change', (e) => {
+          state.phaseGuide = e.target.checked;
+          refresh();
+        });
+        els.resetWindowBtn.addEventListener('click', () => {
+          state.windowOffset = 0;
+          els.windowSlider.value = '0';
+          refresh();
+        });
+
+        if (els.toggleQuickstartBtn && els.quickstartBody) {
+          els.toggleQuickstartBtn.addEventListener('click', () => {
+            const hidden = els.quickstartBody.classList.toggle('hidden');
+            els.toggleQuickstartBtn.textContent = hidden ? 'Show Guide' : 'Hide';
+          });
+        }
+
+        if (els.toggleEquationsBtn && els.equationsBody) {
+          els.toggleEquationsBtn.addEventListener('click', () => {
+            const hidden = els.equationsBody.classList.toggle('hidden');
+            els.toggleEquationsBtn.textContent = hidden ? 'Expand Guide' : 'Collapse Guide';
+          });
+        }
+
+        els.playBtn.addEventListener('click', () => {
+          state.playing = !state.playing;
+          els.playBtn.textContent = state.playing ? 'Pause' : 'Play';
+        });
+
+        document.querySelectorAll('.speed-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.speed = Number(btn.dataset.speed);
+            document.querySelectorAll('.speed-btn').forEach((b) => {
+              b.className = 'speed-btn rounded-md px-2 py-1 text-slate-400 hover:text-slate-200';
+            });
+            btn.className = 'speed-btn rounded-md bg-slate-800 px-2 py-1 text-sky-300';
+          });
+        });
+
+        els.timelineSlider.addEventListener('input', (e) => {
+          state.progress = Number(e.target.value) / 1000;
+          state.missionDay = state.progress * currentMission.totalDays;
+          refresh();
+        });
+
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const p = PRESETS[btn.dataset.preset];
+            if (!p) return;
+            Object.assign(state, p);
+
+            els.engineSelect.value = state.engine;
+            els.payloadSlider.value = String(state.payload);
+            els.drySlider.value = String(Math.round(state.dryFrac * 100));
+            els.tankerCapSlider.value = String(state.tankerCap);
+            els.toggleLeoRefuel.checked = state.leoRefuel;
+            els.toggleIsru.checked = state.isru;
+            els.toggleAero.checked = state.aero;
+            els.isruMassSlider.value = String(state.isruMass);
+            els.windowSlider.value = String(state.windowOffset);
+
+            document.querySelectorAll('.preset-btn').forEach((b) => {
+              b.className = 'preset-btn rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-1.5 mono text-[11px] font-medium text-slate-300 transition hover:border-sky-500/60 hover:text-sky-300';
+            });
+            btn.className = 'preset-btn rounded-lg border border-sky-500/60 bg-sky-500/15 px-2.5 py-1.5 mono text-[11px] font-medium text-sky-300 transition';
+            refresh();
+          });
+        });
+
+        window.addEventListener('resize', () => refresh());
+
+        // Delegated Hover & Focus Tooltip Listeners for all [data-term] elements
+        document.addEventListener('mouseover', (e) => {
+          const target = e.target.closest('[data-term]');
+          if (!target) return;
+          showTooltip({
+            term: target.dataset.term,
+            cat: target.dataset.cat,
+            def: target.dataset.def,
+            formula: target.dataset.formula
+          }, e.clientX, e.clientY);
+        });
+
+        document.addEventListener('mousemove', (e) => {
+          const target = e.target.closest('[data-term]');
+          if (target && tt.el.classList.contains('is-visible')) {
+            positionTooltip(e.clientX, e.clientY);
+          }
+        });
+
+        document.addEventListener('mouseout', (e) => {
+          const target = e.target.closest('[data-term]');
+          if (!target) return;
+          if (target.contains(e.relatedTarget)) return;
+          hideTooltip();
+        });
+
+        document.addEventListener('focusin', (e) => {
+          const target = e.target.closest('[data-term]');
+          if (!target) return;
+          const r = target.getBoundingClientRect();
+          showTooltip({
+            term: target.dataset.term,
+            cat: target.dataset.cat,
+            def: target.dataset.def,
+            formula: target.dataset.formula
+          }, r.left + r.width / 2, r.top);
+        });
+
+        document.addEventListener('focusout', (e) => {
+          if (e.target.closest('[data-term]')) hideTooltip();
+        });
+
+        // Dynamic Hover Detection on 2D Orbital Canvas
+        els.orbitCanvas.addEventListener('mousemove', (e) => {
+          const rect = els.orbitCanvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+
+          let hit = null;
+          for (const h of orbitHotspots) {
+            if (h.kind === 'point') {
+              const d = Math.hypot(mx - h.x, my - h.y);
+              if (d <= h.r) { hit = h; break; }
+            } else if (h.kind === 'ring') {
+              const d = Math.hypot(mx - h.cx, my - h.cy);
+              if (Math.abs(d - h.r) <= h.tol) { hit = h; break; }
+            }
+          }
+
+          if (hit) {
+            showTooltip(hit, e.clientX, e.clientY);
+          } else {
+            hideTooltip();
+          }
+        });
+        els.orbitCanvas.addEventListener('mouseleave', hideTooltip);
+
+        // Dynamic Hover Detection on Stacked Mass Breakdown Chart
+        els.breakdownCanvas.addEventListener('mousemove', (e) => {
+          const rect = els.breakdownCanvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+
+          const hit = breakdownSegments.find((s) => mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + s.h);
+          if (hit) {
+            showTooltip(hit, e.clientX, e.clientY);
+          } else {
+            hideTooltip();
+          }
+        });
+        els.breakdownCanvas.addEventListener('mouseleave', hideTooltip);
+      }
+
+      let currentMission = computeMission();
+
+      function refresh() {
+        currentMission = computeMission();
+        state.missionDay = state.progress * currentMission.totalDays;
+        updateUI(currentMission);
+        drawOrbitCanvas(currentMission);
+      }
+
+      let lastTime = performance.now();
+      function animate(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+        lastTime = now;
+
+        if (state.playing) {
+          const daysPerSec = 14 * state.speed;
+          state.missionDay += dt * daysPerSec;
+          if (state.missionDay > currentMission.totalDays) {
+            state.missionDay -= currentMission.totalDays;
+          }
+          state.progress = currentMission.totalDays > 0
+            ? state.missionDay / currentMission.totalDays
+            : 0;
+          els.timelineSlider.value = String(Math.round(state.progress * 1000));
+        }
+
+        drawOrbitCanvas(currentMission);
+        requestAnimationFrame(animate);
+      }
+
+      bindEvents();
+      refresh();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
